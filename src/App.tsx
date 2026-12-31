@@ -182,17 +182,6 @@ export default function App() {
   const logoWhiteSrc = `${import.meta.env.BASE_URL}assets/cartopel-logo-white.png`
 
   return <>
-    <div className="corp-topbar">
-      <div className="corp-topbar-inner">
-        <span>{CARTOPEL_INFO.site} · {CARTOPEL_INFO.divisions}</span>
-        <div className="corp-topbar-badges">
-          <span className="corp-badge" title="Norma internacional de gestión de la calidad: procesos documentados, medición y mejora continua.">ISO 9001:2015</span>
-          <span className="corp-badge" title="Business Alliance for Secure Commerce: certificación de seguridad en la cadena de suministro y exportaciones.">BASC V5-2017</span>
-          <a href={CARTOPEL_INFO.website} target="_blank" rel="noreferrer">cartopel.com ↗</a>
-        </div>
-      </div>
-    </div>
-
     <header className="app-header">
       <div className="header-inner">
         <a className="brand" href="#resumen" onClick={e => { e.preventDefault(); navigate('#resumen') }}>
