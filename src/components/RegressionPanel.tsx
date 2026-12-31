@@ -8,23 +8,26 @@ import {
   pearsonDescription, validateSimpleRegression, type SimpleFit,
 } from '../analysis/regression'
 import { cleanModeLabel, explainRelationship, NUMERIC_KEYS, NUMERIC_META, QUICK_PAIRS } from '../config'
-import type { CleaningOptions, ColumnarDataset, NumericKey } from '../types'
+import type { CleaningOptions, ColumnarDataset, Filters, NumericKey } from '../types'
 import { AssociationVisual } from './AssociationVisual'
+import { BestModelCard } from './BestModelCard'
 import { ChartConclusion, DataTable, Details, Empty, SectionTitle } from './common'
 import { LossSurfacePlot } from './LossSurfacePlot'
 
 interface RegressionPanelProps {
   dataset: ColumnarDataset
   evaluation: EvaluationResult
+  filters: Filters
   cleaning: CleaningOptions
   scopeLabel: string
   xKey: NumericKey
   yKey: NumericKey
   onChangePair: (x: NumericKey, y: NumericKey) => void
+  onApplyModel: (cleaning: CleaningOptions, x: NumericKey, y: NumericKey) => void
   onNavigate: (hash: string) => void
 }
 
-type RegTab = 'matrix' | 'scatter' | 'cost'
+type RegTab = 'best' | 'matrix' | 'scatter' | 'cost'
 const GRID_STEPS = 20
 const MID = GRID_STEPS / 2
 const STEPS = Array.from({ length: GRID_STEPS + 1 }, (_, i) => (i - MID) / MID)
@@ -37,9 +40,9 @@ function corrColor(r: number | null) {
 }
 
 export function RegressionPanel({
-  dataset, evaluation, cleaning, scopeLabel, xKey, yKey, onChangePair, onNavigate,
+  dataset, evaluation, filters, cleaning, scopeLabel, xKey, yKey, onChangePair, onApplyModel, onNavigate,
 }: RegressionPanelProps) {
-  const [tab, setTab] = useState<RegTab>('matrix')
+  const [tab, setTab] = useState<RegTab>('best')
   const [position, setPosition] = useState<[number, number]>([MID, MID])
   const [multiTarget, setMultiTarget] = useState<NumericKey>('alkOH')
   const [multiPreds, setMultiPreds] = useState<NumericKey[]>(['alkP', 'alkM'])
@@ -121,10 +124,24 @@ export function RegressionPanel({
     </div>
 
     <div className="panel-tabs" role="group" aria-label="Vistas de regresión">
+      <button type="button" aria-pressed={tab === 'best'} onClick={() => setTab('best')}>⭐ Mejor modelo recomendado</button>
       <button type="button" aria-pressed={tab === 'matrix'} onClick={() => setTab('matrix')}>Matriz y explicación</button>
       <button type="button" aria-pressed={tab === 'scatter'} onClick={() => setTab('scatter')}>Recta, simulador y residuos</button>
       <button type="button" aria-pressed={tab === 'cost'} onClick={() => setTab('cost')}>Costo 3D y validación</button>
     </div>
+
+    {tab === 'best' && (
+      <BestModelCard
+        dataset={dataset}
+        filters={filters}
+        scopeLabel={scopeLabel}
+        onApplyModel={(c, x, y) => {
+          onApplyModel(c, x, y)
+          setPosition([MID, MID])
+          setTab('scatter')
+        }}
+      />
+    )}
 
     {tab === 'matrix' && <>
       <AssociationVisual

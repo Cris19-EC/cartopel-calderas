@@ -186,8 +186,8 @@ export default function App() {
       <div className="corp-topbar-inner">
         <span>{CARTOPEL_INFO.site} · {CARTOPEL_INFO.divisions}</span>
         <div className="corp-topbar-badges">
-          <span className="corp-badge">ISO 9001:2015</span>
-          <span className="corp-badge">BASC V5-2017</span>
+          <span className="corp-badge" title="Norma internacional de gestión de la calidad: procesos documentados, medición y mejora continua.">ISO 9001:2015</span>
+          <span className="corp-badge" title="Business Alliance for Secure Commerce: certificación de seguridad en la cadena de suministro y exportaciones.">BASC V5-2017</span>
           <a href={CARTOPEL_INFO.website} target="_blank" rel="noreferrer">cartopel.com ↗</a>
         </div>
       </div>
@@ -337,11 +337,13 @@ export default function App() {
           <RegressionPanel
             dataset={dataset}
             evaluation={evaluation}
+            filters={filters}
             cleaning={cleaning}
             scopeLabel={scopeLabel}
             xKey={pair[0]}
             yKey={pair[1]}
             onChangePair={(x, y) => setPair([x, y])}
+            onApplyModel={(c, x, y) => { setCleaning(c); setPair([x, y]) }}
             onNavigate={navigate}
           />
         )}
