@@ -261,7 +261,7 @@ export function OverviewPanel({
             {copied ? <><Check size={14} aria-hidden="true" /> Resumen copiado</> : <><Copy size={14} aria-hidden="true" /> Copiar resumen</>}
           </button>
           <button type="button" className="button ghost small" onClick={onPrint}>
-            <Printer size={14} aria-hidden="true" /> Imprimir / Guardar PDF
+            <Printer size={14} aria-hidden="true" /> Vista previa / Reporte PDF
           </button>
         </div>
       </article>

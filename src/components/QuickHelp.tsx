@@ -209,7 +209,7 @@ const TAB_HELP: Record<HelpTabId, { title: string; what: string; steps: string[]
     steps: [
       'Haz clic en cualquiera de las 3 tarjetas del ciclo agua–vapor para enfocar esa parte.',
       'Revisa el semáforo de la derecha: solo cuenta calderas activas (no las apagadas).',
-      'Usa «Copiar resumen» o «Reporte PDF» arriba si necesitas guardar un informe.',
+      'Pulsa «Reporte PDF» arriba para abrir una vista previa ejecutiva inteligente que cambia según tus filtros antes de imprimir o guardar PDF.',
     ],
     terms: ['iso9001', 'basc', 'caldera', 'condensado', 'standby'],
   },

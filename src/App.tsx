@@ -16,6 +16,7 @@ import { PlantOperationsPanel } from './components/PlantOperationsPanel'
 import { QuickHelp } from './components/QuickHelp'
 import { RecordsTable } from './components/RecordsTable'
 import { RegressionPanel } from './components/RegressionPanel'
+import { ReportPreviewModal } from './components/ReportPreviewModal'
 import { CARTOPEL_INFO, cleanModeLabel, DEFAULT_CLEANING, DEFAULT_FILTERS } from './config'
 import { exportCleanedCsv, importUserFile, loadInitialDataset } from './data/loader'
 import type { CleaningOptions, ColumnarDataset, Filters, NumericKey } from './types'
@@ -47,6 +48,7 @@ export default function App() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [cleaning, setCleaning] = useState<CleaningOptions>(DEFAULT_CLEANING)
   const [pair, setPair] = useState<[NumericKey, NumericKey]>(['conductivity', 'blowdowns'])
+  const [reportOpen, setReportOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const navRef = useRef<HTMLElement>(null)
 
@@ -127,7 +129,7 @@ export default function App() {
   }
 
   const handlePrint = () => {
-    window.print()
+    setReportOpen(true)
   }
 
   const runRecipe = (recipe: RecipeId) => {
@@ -371,5 +373,21 @@ export default function App() {
         </div>
       </div>
     </footer>
+
+    {dataset && evaluation && (
+      <ReportPreviewModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        dataset={dataset}
+        evaluation={evaluation}
+        filters={filters}
+        cleaning={cleaning}
+        scopeLabel={scopeLabel}
+        logoSrc={logoSrc}
+        onUpdateFilters={updateFilters}
+        onUpdateCleaning={updateCleaning}
+        onResetFilters={resetFilters}
+      />
+    )}
   </>
 }
