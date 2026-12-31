@@ -1,0 +1,30 @@
+{
+    "name":  "cartopel-calderas",
+    "version":  "1.0.0",
+    "private":  true,
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22.12"
+                },
+    "scripts":  {
+                    "pack":  "node scripts/pack-csv.mjs",
+                    "dev":  "vite",
+                    "build":  "tsc --noEmit \u0026\u0026 vite build",
+                    "preview":  "vite preview"
+                },
+    "dependencies":  {
+                         "d3-scale":  "^4.0.2",
+                         "lucide-react":  "^0.510.0",
+                         "react":  "^19.1.0",
+                         "react-dom":  "^19.1.0",
+                         "read-excel-file":  "^6.0.0"
+                     },
+    "devDependencies":  {
+                            "@types/d3-scale":  "^4.0.9",
+                            "@types/react":  "^19.1.0",
+                            "@types/react-dom":  "^19.1.0",
+                            "@vitejs/plugin-react":  "^5.0.0",
+                            "typescript":  "^5.9.3",
+                            "vite":  "^7.2.0"
+                        }
+}
