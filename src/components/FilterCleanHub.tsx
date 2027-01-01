@@ -59,6 +59,13 @@ export function FilterCleanHub({
     onUpdateFilters({ equipos: next })
   }
 
+  const toggleYear = (y: number) => {
+    const next = filters.years.includes(y)
+      ? filters.years.filter(x => x !== y)
+      : [...filters.years, y].sort((a, b) => a - b)
+    onUpdateFilters({ years: next, yearMin: '', yearMax: '', dateFrom: '', dateTo: '' })
+  }
+
   const toggleMonth = (m: number) => {
     const next = filters.months.includes(m)
       ? filters.months.filter(x => x !== m)
@@ -97,13 +104,13 @@ export function FilterCleanHub({
 
   const isDefaultFilters =
     filters.destinos.length === 1 && filters.destinos[0] === 'Calderas' &&
-    !filters.equipos.length && filters.yearMin === '' && filters.yearMax === '' &&
+    !filters.equipos.length && !filters.years.length && filters.yearMin === '' && filters.yearMax === '' &&
     !filters.months.length && !filters.dateFrom && !filters.dateTo &&
     !filters.statusFilter && !filters.noteSearch.trim() && !filters.varRules.length
 
   const activeFilterCount =
     filters.equipos.length +
-    (filters.yearMin !== '' || filters.yearMax !== '' ? 1 : 0) +
+    (filters.years.length ? filters.years.length : (filters.yearMin !== '' || filters.yearMax !== '' ? 1 : 0)) +
     (filters.months.length ? 1 : 0) +
     (filters.dateFrom || filters.dateTo ? 1 : 0) +
     (filters.statusFilter ? 1 : 0) +
@@ -206,11 +213,16 @@ export function FilterCleanHub({
     </div>
 
     {/* Active variable rule & month chips always visible when applied */}
-    {(filters.months.length > 0 || filters.varRules.length > 0 || filters.dateFrom || filters.dateTo || filters.statusFilter || filters.equipos.length > 0) && (
+    {(filters.years.length > 0 || filters.months.length > 0 || filters.varRules.length > 0 || filters.dateFrom || filters.dateTo || filters.statusFilter || filters.equipos.length > 0) && (
       <div className="active-chip-row" aria-label="Segmentaciones activas">
         {filters.equipos.map(name => (
           <button key={`eq-${name}`} type="button" className="seg-chip" onClick={() => toggleEquipo(name)}>
             {name} <X size={12} aria-hidden="true" />
+          </button>
+        ))}
+        {filters.years.map(y => (
+          <button key={`y-${y}`} type="button" className="seg-chip" onClick={() => toggleYear(y)}>
+            Año {y} <X size={12} aria-hidden="true" />
           </button>
         ))}
         {filters.months.map(m => (
@@ -241,7 +253,7 @@ export function FilterCleanHub({
         <div className="seg-head"><Calendar size={14} aria-hidden="true" /> <strong>Segmentación temporal (años, meses y fechas)</strong></div>
         <div className="seg-time-grid">
           <fieldset>
-            <legend>Años rápidos y rango</legend>
+            <legend>Años ({filters.years.length ? `${filters.years.length} elegidos` : 'todos o rango'})</legend>
             <div className="quick-picks">
               {[
                 { label: 'Todos', min: '' as const, max: '' as const },
@@ -251,21 +263,29 @@ export function FilterCleanHub({
                 { label: '2010–2020', min: 2010, max: 2020 },
               ].map(p => (
                 <button key={p.label} type="button" className="eq-pill"
-                  aria-pressed={filters.yearMin === p.min && filters.yearMax === p.max}
-                  onClick={() => onUpdateFilters({ yearMin: p.min, yearMax: p.max, dateFrom: '', dateTo: '' })}>
+                  aria-pressed={!filters.years.length && filters.yearMin === p.min && filters.yearMax === p.max}
+                  onClick={() => onUpdateFilters({ years: [], yearMin: p.min, yearMax: p.max, dateFrom: '', dateTo: '' })}>
                   {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="eq-pills year-pills-multi">
+              {dataset.availableYears.map(y => (
+                <button key={y} type="button" className="eq-pill"
+                  aria-pressed={filters.years.includes(y)} onClick={() => toggleYear(y)}>
+                  {y}
                 </button>
               ))}
             </div>
             <div className="year-inputs">
               <label>Desde
-                <select value={filters.yearMin} onChange={e => onUpdateFilters({ yearMin: e.target.value ? Number(e.target.value) : '' })}>
+                <select value={filters.yearMin} onChange={e => onUpdateFilters({ years: [], yearMin: e.target.value ? Number(e.target.value) : '' })}>
                   <option value="">Inicio ({dataset.minYear})</option>
                   {dataset.availableYears.map(y => <option key={y} value={y}>{y}</option>)}
                 </select>
               </label>
               <label>Hasta
-                <select value={filters.yearMax} onChange={e => onUpdateFilters({ yearMax: e.target.value ? Number(e.target.value) : '' })}>
+                <select value={filters.yearMax} onChange={e => onUpdateFilters({ years: [], yearMax: e.target.value ? Number(e.target.value) : '' })}>
                   <option value="">Fin ({dataset.maxYear})</option>
                   {dataset.availableYears.map(y => <option key={y} value={y}>{y}</option>)}
                 </select>

@@ -37,6 +37,7 @@ export interface VariableRule {
 export interface Filters {
   destinos: string[]
   equipos: string[]
+  years: number[]
   yearMin: number | ''
   yearMax: number | ''
   months: number[]

@@ -136,6 +136,7 @@ export const DEFAULT_CLEANING: CleaningOptions = {
 export const DEFAULT_FILTERS: Filters = {
   destinos: ['Calderas'],
   equipos: [],
+  years: [],
   yearMin: '',
   yearMax: '',
   months: [],

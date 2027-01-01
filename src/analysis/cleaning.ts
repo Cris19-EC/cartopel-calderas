@@ -59,6 +59,7 @@ export function filterRowIndices(dataset: ColumnarDataset, filters: Filters): In
   const notaAllowed = hasNote
     ? new Uint8Array(dataset.notaDict.map(text => (text.toLowerCase().includes(noteNeedle) ? 1 : 0)))
     : null
+  const yearSet = filters.years.length ? new Set(filters.years) : null
   const yMin = filters.yearMin === '' ? -Infinity : Number(filters.yearMin)
   const yMax = filters.yearMax === '' ? Infinity : Number(filters.yearMax)
   const dFrom = parseIsoDateInt(filters.dateFrom)
@@ -75,8 +76,12 @@ export function filterRowIndices(dataset: ColumnarDataset, filters: Filters): In
     if (destAllowed && !destAllowed[dataset.dest[i]]) continue
     if (eqAllowed && !eqAllowed[dataset.eq[i]]) continue
     const y = dataset.years[i]
-    if (yMin !== -Infinity && y < yMin) continue
-    if (yMax !== Infinity && y > yMax) continue
+    if (yearSet) {
+      if (!yearSet.has(y)) continue
+    } else {
+      if (yMin !== -Infinity && y < yMin) continue
+      if (yMax !== Infinity && y > yMax) continue
+    }
     if (monthMask && !monthMask[dataset.months[i]]) continue
     if (dFrom !== null || dTo !== null) {
       const d = dataset.dates[i]
@@ -396,9 +401,14 @@ export function describeFilterScope(filters: Filters, minYear: number, maxYear: 
   else parts.push(`${filters.destinos.length} destinos`)
   if (filters.equipos.length === 1) parts.push(filters.equipos[0])
   else if (filters.equipos.length > 1) parts.push(`${filters.equipos.length} equipos`)
-  const y0 = filters.yearMin === '' ? minYear : filters.yearMin
-  const y1 = filters.yearMax === '' ? maxYear : filters.yearMax
-  if (filters.yearMin !== '' || filters.yearMax !== '') parts.push(y0 === y1 ? `${y0}` : `${y0}–${y1}`)
+  if (filters.years.length) {
+    const ys = [...filters.years].sort((a, b) => a - b)
+    parts.push(ys.length <= 4 ? ys.join(', ') : `${ys.length} años`)
+  } else {
+    const y0 = filters.yearMin === '' ? minYear : filters.yearMin
+    const y1 = filters.yearMax === '' ? maxYear : filters.yearMax
+    if (filters.yearMin !== '' || filters.yearMax !== '') parts.push(y0 === y1 ? `${y0}` : `${y0}–${y1}`)
+  }
   if (filters.months.length) {
     const names = [...filters.months].sort((a, b) => a - b).map(m => MONTH_NAMES[m - 1])
     parts.push(names.length <= 4 ? names.join(', ') : `${names.length} meses`)

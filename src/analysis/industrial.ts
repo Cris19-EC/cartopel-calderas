@@ -166,13 +166,17 @@ function parseIsoDateInt(iso: string): number | null {
   return m ? Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]) : null
 }
 
-function matchesContextFilters(dataset: ColumnarDataset, i: number, filters: Filters, cleaning: CleaningOptions, notaAllowed: Uint8Array | null, monthMask: Uint8Array | null, dFrom: number | null, dTo: number | null): boolean {
+function matchesContextFilters(dataset: ColumnarDataset, i: number, filters: Filters, cleaning: CleaningOptions, notaAllowed: Uint8Array | null, monthMask: Uint8Array | null, yearSet: Set<number> | null, dFrom: number | null, dTo: number | null): boolean {
   if (cleaning.dropEmptyMeta && dataset.emptyMeta[i] === 1) return false
   if (cleaning.dropChemInconsistent && dataset.chemInconsistent[i] === 1) return false
   if (cleaning.onlyNormalNotes && dataset.isNormalNote[i] === 0) return false
   const y = dataset.years[i]
-  if (filters.yearMin !== '' && y < Number(filters.yearMin)) return false
-  if (filters.yearMax !== '' && y > Number(filters.yearMax)) return false
+  if (yearSet) {
+    if (!yearSet.has(y)) return false
+  } else {
+    if (filters.yearMin !== '' && y < Number(filters.yearMin)) return false
+    if (filters.yearMax !== '' && y > Number(filters.yearMax)) return false
+  }
   if (monthMask && !monthMask[dataset.months[i]]) return false
   if (dFrom !== null || dTo !== null) {
     const d = dataset.dates[i]
@@ -185,6 +189,7 @@ function matchesContextFilters(dataset: ColumnarDataset, i: number, filters: Fil
 }
 
 function buildTempMasks(dataset: ColumnarDataset, filters: Filters) {
+  const yearSet = filters.years.length ? new Set(filters.years) : null
   let monthMask: Uint8Array | null = null
   if (filters.months.length) {
     monthMask = new Uint8Array(13)
@@ -197,7 +202,7 @@ function buildTempMasks(dataset: ColumnarDataset, filters: Filters) {
     : null
   const dFrom = parseIsoDateInt(filters.dateFrom)
   const dTo = parseIsoDateInt(filters.dateTo)
-  return { monthMask, notaAllowed, dFrom, dTo }
+  return { monthMask, yearSet, notaAllowed, dFrom, dTo }
 }
 
 function arrayMean(arr: number[]): number {
@@ -221,7 +226,7 @@ export function computePlantCircuitOverview(
   filters: Filters,
   cleaning: CleaningOptions,
 ): CircuitSummary {
-  const { monthMask, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
+  const { monthMask, yearSet, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
   const condBit = 1 << NUMERIC_INDEX.conductivity
   const phBit = 1 << NUMERIC_INDEX.ph
   const hardBit = 1 << NUMERIC_INDEX.hardness
@@ -237,7 +242,7 @@ export function computePlantCircuitOverview(
   let kCondN = 0
 
   for (let i = 0; i < dataset.n; i++) {
-    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, dFrom, dTo)) continue
+    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, yearSet, dFrom, dTo)) continue
     const sys = dataset.destTypes[dataset.dest[i]]
     const mask = dataset.impossibleMask[i]
     const cond = dataset.cols.conductivity[i]
@@ -325,7 +330,7 @@ export function computeCyclesOfConcentration(
   cleaning: CleaningOptions,
   feedMode: FeedReferenceMode = 'auto',
 ): CoCResult {
-  const { monthMask, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
+  const { monthMask, yearSet, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
   const condBit = 1 << NUMERIC_INDEX.conductivity
   const purBit = 1 << NUMERIC_INDEX.blowdowns
   const eqFilter = filters.equipos.length ? new Set(filters.equipos) : null
@@ -346,7 +351,7 @@ export function computeCyclesOfConcentration(
 
   for (let i = 0; i < dataset.n; i++) {
     if (dataset.destTypes[dataset.dest[i]] !== 'alimentacion') continue
-    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, dFrom, dTo)) continue
+    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, yearSet, dFrom, dTo)) continue
     const dt = dataset.dates[i]
     if (dt < 19000101) continue
     const cond = dataset.cols.conductivity[i]
@@ -381,9 +386,21 @@ export function computeCyclesOfConcentration(
   for (let i = 0; i < dataset.n; i++) {
     if (dataset.destTypes[dataset.dest[i]] !== 'caldera') continue
     if (dataset.isStandby[i] === 1) continue
-    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, dFrom, dTo)) continue
+    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, yearSet, dFrom, dTo)) continue
     const eqName = dataset.eqDict[dataset.eq[i]] || 'Sin nombre'
     if (eqFilter && !eqFilter.has(eqName)) continue
+    if (filters.varRules.length) {
+      let ok = true
+      for (let r = 0; r < filters.varRules.length; r++) {
+        const rule = filters.varRules[r]
+        const v = dataset.cols[rule.key][i]
+        const req = Boolean(rule.requirePresent || rule.min !== '' || rule.max !== '')
+        if (!Number.isFinite(v)) { if (req) { ok = false; break } continue }
+        if (rule.min !== '' && v < Number(rule.min)) { ok = false; break }
+        if (rule.max !== '' && v > Number(rule.max)) { ok = false; break }
+      }
+      if (!ok) continue
+    }
     const dt = dataset.dates[i]
     if (dt < 19000101) continue
     const bCond = dataset.cols.conductivity[i]
@@ -502,7 +519,7 @@ export function computeCondensateMonitor(
   filters: Filters,
   cleaning: CleaningOptions,
 ): CondensateMonitorResult {
-  const { monthMask, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
+  const { monthMask, yearSet, notaAllowed, dFrom, dTo } = buildTempMasks(dataset, filters)
   const condBit = 1 << NUMERIC_INDEX.conductivity
   const phBit = 1 << NUMERIC_INDEX.ph
   const hardBit = 1 << NUMERIC_INDEX.hardness
@@ -520,7 +537,7 @@ export function computeCondensateMonitor(
 
   for (let i = 0; i < dataset.n; i++) {
     if (dataset.destTypes[dataset.dest[i]] !== 'condensado') continue
-    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, dFrom, dTo)) continue
+    if (!matchesContextFilters(dataset, i, filters, cleaning, notaAllowed, monthMask, yearSet, dFrom, dTo)) continue
     const line = dataset.eqDict[dataset.eq[i]] || 'Sin línea'
     const mask = dataset.impossibleMask[i]
     const cond = dataset.cols.conductivity[i]

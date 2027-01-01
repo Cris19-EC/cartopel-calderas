@@ -8,8 +8,9 @@ import {
   OPERATING_BANDS,
   SYSTEM_LABELS,
 } from '../config'
-import { CODE_STATUS, evalValueStatus, isCellExcluded } from '../data/loader'
-import type { CleaningOptions, ColumnarDataset, Filters, NumericKey, SystemType } from '../types'
+import { STATUS_META } from '../config'
+import { CODE_STATUS, evalValueStatus, isCellExcluded, STATUS_CODE } from '../data/loader'
+import type { CleaningOptions, ColumnarDataset, Filters, NumericKey, OperationalStatus, SystemType } from '../types'
 import type { EvaluationResult } from './cleaning'
 import { fmtCoef, fmtDateInt, fmtInt, fmtNum, fmtPct, fmtStat } from './format'
 import { dominantSystem, overallHealth, summarizeHealthByParam, summarizeHealthByPeriod } from './health'
@@ -101,6 +102,8 @@ export interface ExecutiveReport {
     standbyRows: number
     dateSpanLabel: string
     hasRows: boolean
+    focusVars: NumericKey[]
+    focusVarsLabel: string
   }
   overall: {
     statusLabel: string
@@ -148,6 +151,7 @@ export function buildExecutiveReport(
   filters: Filters,
   cleaning: CleaningOptions,
   scopeLabel: string,
+  focusVars: NumericKey[] = [],
 ): ExecutiveReport {
   const generatedAt = new Date().toLocaleDateString('es-EC', {
     day: '2-digit',
@@ -158,7 +162,18 @@ export function buildExecutiveReport(
   const { cleanIndices, dynamicStatus, dynamicScore, boundsByVar, report } = evaluation
   const health = overallHealth(evaluation)
   const system = dominantSystem(dataset, cleanIndices)
-  const evaluatedTotal = health.optimo + health.normal + health.alerta + health.pesimo
+  const hasFocus = focusVars.length > 0
+  const focusSet = new Set<NumericKey>(focusVars)
+  const focusVarsLabel = hasFocus ? focusVars.map(k => NUMERIC_META[k].shortLabel).join(', ') : 'Todas las variables'
+  const systemBandKeys = Object.keys(OPERATING_BANDS[system]) as NumericKey[]
+  const focusedSystemBandKeys = hasFocus ? systemBandKeys.filter(k => focusSet.has(k)) : systemBandKeys
+  const focusHasAsmeBand = !hasFocus || focusedSystemBandKeys.length > 0
+
+  let globalGood = 0
+  let globalBad = 0
+  let globalEval = 0
+  let globalScoreSum = 0
+  let globalScoreN = 0
 
   // Date span from actual filtered rows
   let minDate = 99999999
@@ -222,17 +237,47 @@ export function buildExecutiveReport(
       eqMap.set(key, bucket)
     }
     bucket.totalRows++
-    const st = CODE_STATUS[dynamicStatus[i]]
-    if (st === 'standby') {
+    const baseSt = CODE_STATUS[dynamicStatus[i]]
+    if (baseSt === 'standby') {
       bucket.standbyRows++
       continue
     }
-    if (st === 'optimo' || st === 'normal') { bucket.goodRows++; bucket.evaluatedRows++ }
-    else if (st === 'alerta') { bucket.evaluatedRows++ }
-    else if (st === 'pesimo') { bucket.badRows++; bucket.evaluatedRows++ }
 
-    const sc = dynamicScore[i]
-    if (Number.isFinite(sc)) { bucket.scoreSum += sc; bucket.scoreN++ }
+    let rowSt: OperationalStatus = baseSt
+    let rowSc = dynamicScore[i]
+    if (hasFocus && sys !== 'otro') {
+      const bands = OPERATING_BANDS[sys]
+      const eqFocusBandKeys = (Object.keys(bands) as NumericKey[]).filter(k => focusSet.has(k))
+      if (eqFocusBandKeys.length > 0) {
+        let worstCode = 0
+        let sSum = 0
+        let sCount = 0
+        for (const pk of eqFocusBandKeys) {
+          if (isCellExcluded(dataset, idx, pk, cleaning, boundsByVar[pk])) continue
+          const v = dataset.cols[pk][idx]
+          if (!Number.isFinite(v)) continue
+          const pst = evalValueStatus(sys, pk, v)
+          if (pst === 'sin_dato' || pst === 'standby') continue
+          const code = STATUS_CODE[pst]
+          if (code > worstCode) worstCode = code
+          sSum += STATUS_META[pst].score
+          sCount++
+        }
+        rowSt = CODE_STATUS[worstCode]
+        rowSc = sCount > 0 ? sSum / sCount : NaN
+      }
+    }
+
+    if (rowSt === 'optimo' || rowSt === 'normal') { bucket.goodRows++; bucket.evaluatedRows++; globalGood++; globalEval++ }
+    else if (rowSt === 'alerta') { bucket.evaluatedRows++; globalEval++ }
+    else if (rowSt === 'pesimo') { bucket.badRows++; bucket.evaluatedRows++; globalBad++; globalEval++ }
+
+    if (Number.isFinite(rowSc)) {
+      bucket.scoreSum += rowSc
+      bucket.scoreN++
+      globalScoreSum += rowSc
+      globalScoreN++
+    }
 
     if (sys === 'alimentacion') {
       const h = dataset.cols.hardness[idx]
@@ -248,7 +293,10 @@ export function buildExecutiveReport(
 
     if (sys !== 'otro') {
       const bands = OPERATING_BANDS[sys]
-      for (const pk of Object.keys(bands) as NumericKey[]) {
+      const iterKeys = hasFocus
+        ? (Object.keys(bands) as NumericKey[]).filter(pk => focusSet.has(pk))
+        : (Object.keys(bands) as NumericKey[])
+      for (const pk of iterKeys) {
         if (isCellExcluded(dataset, idx, pk, cleaning, boundsByVar[pk])) continue
         const v = dataset.cols[pk][idx]
         if (!Number.isFinite(v)) continue
@@ -370,6 +418,17 @@ export function buildExecutiveReport(
     })
     .sort((a, b) => (b.integralScore - a.integralScore) || (b.goodPct - a.goodPct) || (b.evaluatedRows - a.evaluatedRows))
 
+  const evaluatedTotal = hasFocus && focusHasAsmeBand ? globalEval : (health.optimo + health.normal + health.alerta + health.pesimo)
+  const overallGoodPct = hasFocus && focusHasAsmeBand
+    ? (globalEval > 0 ? globalGood / globalEval : 0)
+    : health.goodPct
+  const overallBadPct = hasFocus && focusHasAsmeBand
+    ? (globalEval > 0 ? globalBad / globalEval : 0)
+    : health.badPct
+  const overallAsmeScore = hasFocus && focusHasAsmeBand
+    ? (globalScoreN > 0 ? globalScoreSum / globalScoreN : null)
+    : health.avgScore
+
   // Overall composite score
   const avgIntegral = equipmentRanking.length
     ? equipmentRanking.reduce((s, e) => s + e.integralScore * e.evaluatedRows, 0) /
@@ -379,8 +438,8 @@ export function buildExecutiveReport(
   let statusKey: ExecutiveReport['overall']['statusKey'] = 'optimo'
   let statusLabel = 'Desempeño Óptimo'
   if (avgIntegral === null) { statusKey = 'alerta'; statusLabel = 'Sin datos evaluables' }
-  else if (avgIntegral >= 85 && health.badPct <= 0.05) { statusKey = 'optimo'; statusLabel = 'Desempeño Óptimo' }
-  else if (avgIntegral >= 72 && health.badPct <= 0.12) { statusKey = 'normal'; statusLabel = 'Operación Estable' }
+  else if (avgIntegral >= 85 && overallBadPct <= 0.05) { statusKey = 'optimo'; statusLabel = 'Desempeño Óptimo' }
+  else if (avgIntegral >= 72 && overallBadPct <= 0.12) { statusKey = 'normal'; statusLabel = 'Operación Estable' }
   else if (avgIntegral >= 58) { statusKey = 'alerta'; statusLabel = 'Requiere Vigilancia' }
   else { statusKey = 'pesimo'; statusLabel = 'Intervención Prioritaria' }
 
@@ -443,7 +502,7 @@ export function buildExecutiveReport(
   const recommendations: ReportRecommendation[] = []
   const paramSummary = summarizeHealthByParam(dataset, evaluation, cleaning)
   const weakParams = paramSummary.params
-    .filter(p => p.total >= 5 && (p.goodPct < 0.88 || p.pesimo > 0))
+    .filter(p => (!hasFocus || focusSet.has(p.key)) && p.total >= 5 && (p.goodPct < 0.88 || p.pesimo > 0))
     .sort((a, b) => (a.goodPct - b.goodPct) || (b.pesimo - a.pesimo))
     .slice(0, 3)
 
@@ -468,7 +527,8 @@ export function buildExecutiveReport(
     })
   }
 
-  if (coc && coc.matchedPairs >= 10 && coc.medianCoC !== null) {
+  const allowCocRec = !hasFocus || focusSet.has('conductivity') || focusSet.has('blowdowns')
+  if (allowCocRec && coc && coc.matchedPairs >= 10 && coc.medianCoC !== null) {
     const lowBoilers = coc.byBoiler.filter(b => b.status === 'sobrepurga')
     const highBoilers = coc.byBoiler.filter(b => b.status === 'sobreconcentrado')
     if (lowBoilers.length > 0 || coc.medianCoC < 10) {
@@ -491,7 +551,7 @@ export function buildExecutiveReport(
         id: 'rec-coc-high',
         priority: 'Media',
         title: 'Controlar sobreconcentración (CoC > 15×)',
-        evidence: `${highBoilers.map(b => `${b.equipo} (${fmtNum(b.medianCoC)}×)`).join(', ')} superan los 15 ciclos medianos.`,
+        evidence: `${highBoilers.map(b => `${b.equipo} (${fmtNum(b.medianCoC)}×)`).join(', ')} ${highBoilers.length === 1 ? 'supera' : 'superan'} los 15 ciclos medianos.`,
         whyChange: 'Concentrar en exceso las sales eleva el riesgo de incrustación de sílice, espumamiento y arrastre de humedad al vapor (carryover).',
         action: 'Incrementar purgas continuas/intermitentes en los equipos señalados y confirmar dureza/sílice de salida.',
         targets: highBoilers.map(b => b.equipo).slice(0, 3),
@@ -499,7 +559,8 @@ export function buildExecutiveReport(
     }
   }
 
-  if (condensates && condensates.condN >= 10 && (condensates.over120 > 0 || condensates.cleanLines < condensates.totalLines)) {
+  const allowCondRec = !hasFocus || focusSet.has('conductivity') || focusSet.has('ph') || focusSet.has('hardness') || focusSet.has('iron')
+  if (allowCondRec && condensates && condensates.condN >= 10 && (condensates.over120 > 0 || condensates.cleanLines < condensates.totalLines)) {
     const dirtyLines = condensates.lines.filter(l => l.riskLevel !== 'limpio')
     const g1 = condensates.group1Anomaly
     recommendations.push({
@@ -570,7 +631,8 @@ export function buildExecutiveReport(
 
   // 3. Dispersion & extreme kurtosis
   const highDisp: { key: NumericKey; cv: number; g2: number | null }[] = []
-  for (const k of NUMERIC_KEYS) {
+  const dispKeys = hasFocus ? focusVars : NUMERIC_KEYS
+  for (const k of dispKeys) {
     const vals = evaluation.extractColumn(k)
     if (vals.length < 15) continue
     const d = dispersion(vals)
@@ -581,12 +643,21 @@ export function buildExecutiveReport(
   highDisp.sort((a, b) => b.cv - a.cv)
   considerations.push({
     id: 'cons-dispersion',
-    title: 'Variabilidad (CV) y picos extremos (g₂)',
+    title: hasFocus ? 'Variabilidad (CV) de variables enfocadas' : 'Variabilidad (CV) y picos extremos (g₂)',
     badge: highDisp.length ? `${highDisp.length} variables` : 'Controlada',
     body: highDisp.length
       ? `Las variables más dispersas en este filtro son ${highDisp.slice(0, 2).map(v => `${NUMERIC_META[v.key].shortLabel} (CV ${fmtNum(v.cv)} %${v.g2 !== null ? `, g₂ ${fmtNum(v.g2)}` : ''})`).join(' y ')}. Con alta dispersión o colas pesadas (g₂ > 3 sin ajuste), el promedio simple puede engañar: prioriza la mediana y vigila cartas SPC ±3σ.`
-      : 'Todas las variables con muestra suficiente presentan dispersión controlada (CV < 30 %), por lo que el promedio y la mediana resultan consistentes.',
+      : 'Las variables analizadas con muestra suficiente presentan dispersión controlada (CV < 30 %), por lo que el promedio y la mediana resultan consistentes.',
   })
+
+  if (hasFocus && !focusHasAsmeBand) {
+    considerations.push({
+      id: 'cons-noband',
+      title: 'Enfoque sin banda química ASME propia',
+      badge: focusVarsLabel,
+      body: `Las variables enfocadas (${focusVarsLabel}) no tienen límite químico ASME/ABMA individual en este sistema. El puntaje de cumplimiento usa como respaldo el estado general de la fila, mientras que la dispersión y el modelo matemático se calculan específicamente con tu enfoque.`,
+    })
+  }
 
   // 4. Best linear model in current segment
   const mat = correlationMatrix(dataset, cleanIndices, cleaning, boundsByVar)
@@ -595,7 +666,14 @@ export function buildExecutiveReport(
     for (let j = i + 1; j < mat.keys.length; j++) {
       const c = mat.cells[i][j]
       if (c.r === null || c.n < 30) continue
-      if (isFormulaPair(c.x, c.y)) continue
+      if (focusVars.length >= 2) {
+        if (!focusSet.has(c.x) || !focusSet.has(c.y)) continue
+      } else if (focusVars.length === 1) {
+        if (c.x !== focusVars[0] && c.y !== focusVars[0]) continue
+        if (isFormulaPair(c.x, c.y)) continue
+      } else if (isFormulaPair(c.x, c.y)) {
+        continue
+      }
       if (!bestCell || c.r * c.r > bestCell.r * bestCell.r) {
         const [x, y] = orientPair(c.x, c.y)
         bestCell = { x, y, r: c.r, n: c.n }
@@ -630,7 +708,8 @@ export function buildExecutiveReport(
     const topRecText = topRecommendations.length
       ? ` La acción principal sugerida es: ${topRecommendations[0].title}.`
       : ' Los parámetros evaluados se mantienen estables dentro de los márgenes recomendados.'
-    verdict = `En el segmento "${scopeLabel}" (${dateSpanLabel}, ${cleanLabel}) se evaluaron ${fmtInt(evaluatedTotal)} lecturas activas con ${fmtPct(health.goodPct)} en rango Óptimo/Normal y un índice integral de ${fmtNum(avgIntegral)}/100 (${statusLabel}).${spotText}${topRecText}`
+    const focusNote = hasFocus ? ` · enfoque: ${focusVarsLabel}` : ''
+    verdict = `En el segmento "${scopeLabel}" (${dateSpanLabel}, ${cleanLabel}${focusNote}) se evaluaron ${fmtInt(evaluatedTotal)} lecturas activas con ${fmtPct(overallGoodPct)} en rango Óptimo/Normal y un índice integral de ${fmtNum(avgIntegral)}/100 (${statusLabel}).${spotText}${topRecText}`
   }
 
   // Plain-text version for clipboard copy
@@ -638,9 +717,9 @@ export function buildExecutiveReport(
     `${CARTOPEL_INFO.brand} · Reporte Ejecutivo de Calderas y Vapor`,
     `${CARTOPEL_INFO.site} · ${CARTOPEL_INFO.certifications}`,
     `Emitido: ${generatedAt} | Alcance: ${scopeLabel} (${dateSpanLabel})`,
-    `Depuración: ${cleanLabel}`,
+    `Depuración: ${cleanLabel}${hasFocus ? ` | Variables enfocadas: ${focusVarsLabel}` : ''}`,
     `Lecturas activas evaluadas: ${fmtInt(evaluatedTotal)} | Reposo/Stand-by: ${fmtInt(health.standby)}`,
-    `Índice Integral: ${avgIntegral !== null ? `${fmtNum(avgIntegral)}/100 (${statusLabel})` : '—'} | Óptimo+Normal: ${fmtPct(evaluatedTotal ? health.goodPct : null)}`,
+    `Índice Integral: ${avgIntegral !== null ? `${fmtNum(avgIntegral)}/100 (${statusLabel})` : '—'} | Óptimo+Normal: ${fmtPct(evaluatedTotal ? overallGoodPct : null)}`,
     '',
     `DICTAMEN: ${verdict}`,
   ]
@@ -672,14 +751,16 @@ export function buildExecutiveReport(
       standbyRows: health.standby,
       dateSpanLabel,
       hasRows: cleanIndices.length > 0,
+      focusVars,
+      focusVarsLabel,
     },
     overall: {
       statusLabel,
       statusKey,
       integralScore: avgIntegral,
-      goodPct: health.goodPct,
-      badPct: health.badPct,
-      asmeScore: health.avgScore,
+      goodPct: overallGoodPct,
+      badPct: overallBadPct,
+      asmeScore: overallAsmeScore,
       medianCoC: coc?.medianCoC ?? null,
       estBlowdownPct: coc?.estBlowdownPct ?? null,
       condensatePurityPct: condensates && condensates.condN > 0 ? condensates.purityPct : null,
